@@ -432,6 +432,14 @@ textarea.field { width: 100%; resize: vertical; line-height: 1.5; }
 .danger-zone .form { width: 100%; }
 .btn.danger-outline { background: transparent; color: var(--danger); border-color: var(--danger); box-shadow: none; }
 
+/* ---------- Library ---------- */
+.lib-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.btn.lib-next { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.lib-chip { background: var(--seafoam); }
+.lib-banner { background: var(--surface); border: 1px dashed var(--gold-soft); border-radius: 16px; padding: 12px 16px; margin-bottom: 18px; display: grid; gap: 4px; }
+.lib-banner p { margin: 0; font-size: 0.9rem; }
+.lib-banner .eyebrow { font-size: 0.66rem; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
@@ -700,16 +708,46 @@ textarea.field { width: 100%; resize: vertical; line-height: 1.5; }
   }
 
   /* ---------- To Read ---------- */
+  /* ---------- Your library (Step 1: find and request at the library's own site) ---------- */
+  var LIBRARY = { name: 'Benbrook Public Library', short: 'Benbrook', search: 'https://discover.benbrooklibrary.org/Search/Results?searchIndex=Keyword&lookfor=' };
+  var HOLD_GOAL = 3; // keep a few requests going at once; libraries cap how many holds you can have
+  function libUrl(b) {
+    var last = String(b.author || '').split(',')[0].trim().split(/\s+/).pop() || '';
+    return LIBRARY.search + encodeURIComponent((b.title + ' ' + last).trim());
+  }
+  function libButtons(b, primary) {
+    if (b.libHold) {
+      return '<span class="chip lib-chip" title="Marked on ' + esc(fmtDate(b.libHold)) + '">Requested at ' + LIBRARY.short + '</span>'
+        + '<button type="button" class="btn sm ghost" data-action="lib-unmark">Undo</button>';
+    }
+    return '<a class="btn sm' + (primary ? ' lib-next' : '') + '" href="' + libUrl(b) + '" target="_blank" rel="noopener" data-action="lib-open">Find at ' + LIBRARY.short + '</a>'
+      + '<button type="button" class="btn sm ghost" data-action="lib-mark">I requested it</button>';
+  }
+  function nextForLibrary() {
+    var marked = data.toread.filter(function (b) { return b.libHold; }).length;
+    var open = Math.max(0, HOLD_GOAL - marked), ids = {};
+    data.toread.filter(function (b) { return !b.libHold; }).slice(0, open).forEach(function (b) { ids[b.id] = 1; });
+    return { marked: marked, ids: ids };
+  }
+  function libBanner() {
+    var n = nextForLibrary(), next = data.toread.filter(function (b) { return n.ids[b.id]; });
+    var msg = next.length
+      ? 'Up next at ' + LIBRARY.short + ': ' + next.map(function (b) { return '<b>' + esc(b.title) + '</b>'; }).join(', ') + '. Tap Find at ' + LIBRARY.short + ', place the hold there, then come back and tap I requested it.'
+      : 'You have ' + plural(n.marked, 'request') + ' going at ' + LIBRARY.short + '. When one comes in, tap Finished it! after you read it, and the next book moves up.';
+    return '<div class="lib-banner"><p class="eyebrow">Your library · ' + esc(LIBRARY.name) + '</p><p>' + msg + '</p></div>';
+  }
+
   function viewToRead() {
     if (!data.toread.length) return empty('Nothing on deck', 'Add books you are considering. Rank them by priority, and move each one to your library when you finish it.', '<button class="btn hot" data-action="add" data-dest="toread">Add to To Read</button>');
     return '<div class="toolbar between"><p class="lede">Your up-next stack, ranked by priority. Nudge books up or down, or sort them High, Medium, Low.</p>'
       + '<div class="actions"><button class="btn sm" data-action="sort-priority">Sort by priority</button><button class="btn sm hot" data-action="add" data-dest="toread">Add to list</button></div></div>'
+      + libBanner()
       + '<ol class="list">' + data.toread.map(trItem).join('') + '</ol>';
   }
   function trItem(b, i) {
-    var n = data.toread.length;
+    var n = data.toread.length, libNext = nextForLibrary().ids;
     return '<li class="tr" data-id="' + b.id + '" data-list="toread"><span class="pos"><small>No.</small>' + (i + 1) + '</span>' + '<button type="button" class="cover-btn sm" data-action="open-book" aria-label="Open details for ' + esc(b.title) + '">' + cover(b, 'sm') + '</button>'
-      + '<div class="tr-main"><h3><button type="button" class="title-btn" data-action="open-book">' + esc(b.title) + '</button></h3><p class="author">' + esc(b.author) + '</p>' + chips(b) + '</div>'
+      + '<div class="tr-main"><h3><button type="button" class="title-btn" data-action="open-book">' + esc(b.title) + '</button></h3><p class="author">' + esc(b.author) + '</p>' + chips(b) + '<div class="lib-row">' + libButtons(b, libNext[b.id]) + '</div></div>'
       + '<div class="controls"><label class="prio" data-p="' + b.priority + '"><span class="sr">Priority for ' + esc(b.title) + '</span><select class="field sm" id="prio-' + b.id + '" data-change="priority">'
       + ['high', 'medium', 'low'].map(function (p) { return '<option value="' + p + '"' + (p === b.priority ? ' selected' : '') + '>' + cap(p) + '</option>'; }).join('') + '</select></label>'
       + '<button class="btn sm icon" data-action="up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>'
@@ -1318,6 +1356,7 @@ textarea.field { width: 100%; resize: vertical; line-height: 1.5; }
       + '<dl class="facts">' + facts + '</dl></div></div>'
       + '<section class="syn"><h3>Synopsis</h3><div id="syn">' + synHtml(b) + '</div></section>'
       + (b.notes ? '<section class="syn"><h3>Your notes</h3><div class="syn-text">' + paras(b.notes) + '</div></section>' : '')
+      + (isLib ? '' : '<section class="syn"><h3>At ' + esc(LIBRARY.name) + '</h3><div class="lib-row">' + libButtons(b, true) + '</div></section>')
       + '<div class="actions detail-actions">' + actions + '</div></div>';
   }
   function detailEditHtml(b, list) {
@@ -1926,7 +1965,7 @@ textarea.field { width: 100%; resize: vertical; line-height: 1.5; }
           pt = pointOf(e, t);
           if (t.closest('#sheet')) closeModal();
           b = data.toread.splice(i, 1)[0];
-          delete b.priority; b.dateRead = iso(new Date()); b.rating = 0;
+          delete b.priority; delete b.libHold; b.dateRead = iso(new Date()); b.rating = 0;
           data.library.unshift(b); save(); render();
           confetti(pt[0], pt[1]);
           toast('Another one on the shelf! Rate it in Library.');
@@ -1961,6 +2000,16 @@ textarea.field { width: 100%; resize: vertical; line-height: 1.5; }
         if (state.method === 'type') $('#f-title').focus();
         break;
       case 'lookup': lookup(); break;
+      case 'lib-open': break; // the link opens the library search in a new tab
+      case 'lib-mark': case 'lib-unmark':
+        b = find(data.toread, id);
+        if (b) {
+          if (a === 'lib-mark') b.libHold = iso(new Date()); else delete b.libHold;
+          save(); render();
+          if (state.detail && !$('#modal').hidden) renderDetail();
+          if (a === 'lib-mark') toast('Marked as requested at ' + LIBRARY.short);
+        }
+        break;
       case 'account': openAccount(); break;
       case 'auth-google': authGoogle(); break;
       case 'auth-create': authEmail(true); break;
